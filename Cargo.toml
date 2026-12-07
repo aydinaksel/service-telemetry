@@ -1,6 +1,6 @@
 [package]
 name = "service-telemetry"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Logging and Prometheus metrics shared by Aydin Aksel's services"
@@ -91,5 +91,6 @@ allow_attributes_without_reason = "deny"
 
 [dev-dependencies]
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["logs", "testing"] }
+proptest = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
 tower = { version = "0.5", features = ["util"] }

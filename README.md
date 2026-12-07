@@ -4,7 +4,7 @@ Logging and Prometheus metrics shared by my services.
 
 ```toml
 [dependencies]
-service-telemetry = { git = "https://github.com/aydinaksel/service-telemetry", tag = "v0.2.0", features = ["metrics", "otlp"] }
+service-telemetry = { git = "https://github.com/aydinaksel/service-telemetry", tag = "v0.2.1", features = ["metrics", "otlp"] }
 ```
 
 ## Logging
@@ -37,10 +37,11 @@ process unwinds.
 
 ### Standard Error Only
 
-Without an OTLP endpoint, events go to standard error alone. On a terminal
-each event is colored text. Anywhere else, such as under systemd, each event
-is one JSON object per line: the event name under `event`, its fields at the
-top level with their dotted names, and the current span's fields under `span`.
+Without an OTLP endpoint, events go to standard error alone. On a terminal each
+event is one colored line with its template filled in, followed by any fields
+the template does not mention. Anywhere else, such as under systemd, each event
+is one JSON object per line: the event name under `event`, its fields at the top
+level with their dotted names, and the current span's fields under `span`.
 
 ## Metrics
 

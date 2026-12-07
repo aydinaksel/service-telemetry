@@ -1,7 +1,6 @@
 use std::error::Error;
 use std::fmt;
 
-use opentelemetry::logs::AnyValue;
 use tracing::field::{Field, Visit};
 
 const MESSAGE_FIELD: &str = "message";
@@ -29,19 +28,6 @@ impl fmt::Display for FieldValue {
     }
 }
 
-impl From<FieldValue> for AnyValue {
-    fn from(value: FieldValue) -> Self {
-        match value {
-            FieldValue::Text(text) => AnyValue::from(text),
-            FieldValue::Integer(integer) => AnyValue::Int(integer),
-            FieldValue::Unsigned(unsigned) => i64::try_from(unsigned)
-                .map_or_else(|_| AnyValue::from(unsigned.to_string()), AnyValue::Int),
-            FieldValue::Float(float) => AnyValue::Double(float),
-            FieldValue::Boolean(boolean) => AnyValue::Boolean(boolean),
-        }
-    }
-}
-
 #[derive(Debug, Default)]
 pub(super) struct EventFields {
     pub(super) template: Option<String>,
@@ -54,6 +40,15 @@ impl EventFields {
             .as_deref()
             .map(|template| render(template, &self.values))
             .unwrap_or_default()
+    }
+
+    pub(super) fn values_outside_the_template(
+        &self,
+    ) -> impl Iterator<Item = &(&'static str, FieldValue)> {
+        let template = self.template.as_deref().unwrap_or_default();
+        self.values
+            .iter()
+            .filter(move |(name, _)| !template.contains(&placeholder(name)))
     }
 
     fn record(&mut self, field: &Field, value: FieldValue) {
@@ -93,6 +88,10 @@ impl Visit for EventFields {
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
         self.record(field, FieldValue::Text(format!("{value:?}")));
     }
+}
+
+fn placeholder(name: &str) -> String {
+    format!("{PLACEHOLDER_START}{name}{PLACEHOLDER_END}")
 }
 
 fn render(template: &str, values: &[(&'static str, FieldValue)]) -> String {
@@ -157,20 +156,40 @@ mod tests {
         assert_eq!(rendered, "set running or {unclosed");
     }
 
+    proptest::proptest! {
+        #[test]
+        fn every_named_field_is_filled_in(
+            values in proptest::collection::btree_map("[a-z]{1,8}", "[a-zA-Z0-9 ]{0,12}", 0..6),
+        ) {
+            let fields: Vec<(&'static str, FieldValue)> = values
+                .iter()
+                .map(|(name, value)| {
+                    let name: &'static str = Box::leak(name.clone().into_boxed_str());
+                    (name, FieldValue::Text(value.clone()))
+                })
+                .collect();
+            let template = fields
+                .iter()
+                .map(|(name, _)| format!("<{{{name}}}>"))
+                .collect::<Vec<_>>()
+                .concat();
+
+            let rendered = render(&template, &fields);
+
+            let expected = values
+                .values()
+                .map(|value| format!("<{value}>"))
+                .collect::<Vec<_>>()
+                .concat();
+            proptest::prop_assert_eq!(rendered, expected);
+        }
+    }
+
     #[test]
     fn a_template_without_placeholders_is_unchanged() {
         assert_eq!(
             render("sync finished", &heartbeat_values()),
             "sync finished"
         );
-    }
-
-    #[test]
-    fn unsigned_values_beyond_i64_become_text() {
-        assert_eq!(
-            AnyValue::from(FieldValue::Unsigned(u64::MAX)),
-            AnyValue::from(u64::MAX.to_string())
-        );
-        assert_eq!(AnyValue::from(FieldValue::Unsigned(7)), AnyValue::Int(7));
     }
 }

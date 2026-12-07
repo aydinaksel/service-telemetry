@@ -12,7 +12,7 @@ use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
 
-use super::fields::EventFields;
+use super::fields::{EventFields, FieldValue};
 use super::{EVENT_NAME_KEY, Format, InitError, Logging, layer};
 
 const ENDPOINT_VARIABLES: [&str; 2] = [
@@ -165,6 +165,19 @@ fn panic_message(panic_info: &PanicHookInfo<'_>) -> String {
         .unwrap_or_else(|| UNKNOWN_PANIC_MESSAGE.to_owned())
 }
 
+impl From<FieldValue> for AnyValue {
+    fn from(value: FieldValue) -> Self {
+        match value {
+            FieldValue::Text(text) => AnyValue::from(text),
+            FieldValue::Integer(integer) => AnyValue::Int(integer),
+            FieldValue::Unsigned(unsigned) => i64::try_from(unsigned)
+                .map_or_else(|_| AnyValue::from(unsigned.to_string()), AnyValue::Int),
+            FieldValue::Float(float) => AnyValue::Double(float),
+            FieldValue::Boolean(boolean) => AnyValue::Boolean(boolean),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
@@ -177,6 +190,15 @@ mod tests {
     use tracing::Level;
 
     use super::*;
+
+    #[test]
+    fn unsigned_values_beyond_i64_become_text() {
+        assert_eq!(
+            AnyValue::from(FieldValue::Unsigned(u64::MAX)),
+            AnyValue::from(u64::MAX.to_string())
+        );
+        assert_eq!(AnyValue::from(FieldValue::Unsigned(7)), AnyValue::Int(7));
+    }
 
     fn export_to_memory(emit: impl FnOnce()) -> Vec<SdkLogRecord> {
         let exporter = InMemoryLogExporter::default();

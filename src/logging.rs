@@ -1,7 +1,7 @@
-#[cfg(feature = "otlp")]
 mod fields;
 #[cfg(feature = "otlp")]
 mod otlp;
+mod text;
 
 use std::fmt;
 use std::io::{self, IsTerminal};
@@ -80,6 +80,7 @@ where
         Format::Text { colored } => tracing_subscriber::fmt::layer()
             .with_writer(writer)
             .with_ansi(colored)
+            .event_format(text::RenderedText)
             .boxed(),
         Format::Json => tracing_subscriber::fmt::layer()
             .with_writer(writer)
@@ -235,15 +236,61 @@ mod tests {
         assert!(!output.contains('\u{1b}'));
     }
 
+    fn after_timestamp(line: &str) -> &str {
+        line.split_once(' ').map_or(line, |(_, rest)| rest)
+    }
+
     #[test]
-    fn text_line_is_colored_and_keeps_fields() {
+    fn text_line_fills_the_template_in() {
+        let output = capture(Format::Text { colored: false }, emit_transfer_heartbeat);
+
+        assert_eq!(
+            after_timestamp(&output),
+            " INFO service_telemetry::logging::tests: EDI transfer is on, 3 in flight\n"
+        );
+    }
+
+    #[test]
+    fn text_line_appends_fields_the_template_leaves_out() {
+        let output = capture(Format::Text { colored: false }, || {
+            event!(
+                name: "sync.finished",
+                Level::WARN,
+                sync.row_count = 12,
+                sync.source = "sap",
+                "sync finished with {{sync.row_count}} rows",
+            );
+        });
+
+        assert!(
+            output.ends_with(": sync finished with 12 rows sync.source=sap\n"),
+            "{output:?}"
+        );
+    }
+
+    #[test]
+    fn text_line_names_the_spans_it_ran_in() {
+        let output = capture(Format::Text { colored: false }, || {
+            let span = tracing::span!(Level::INFO, "job", job.name = "nightly-report");
+            let _entered = span.enter();
+            emit_transfer_heartbeat();
+        });
+
+        assert!(
+            output.contains(" INFO job{job.name=\"nightly-report\"}: service_telemetry"),
+            "{output:?}"
+        );
+    }
+
+    #[test]
+    fn text_line_is_colored_on_a_terminal() {
         let output = capture(Format::Text { colored: true }, emit_transfer_heartbeat);
 
         assert!(
             output.contains('\u{1b}'),
             "expected ANSI color in {output:?}"
         );
-        assert!(output.contains("edi.unfinished_count"));
+        assert!(output.contains("EDI transfer is on, 3 in flight"));
     }
 
     #[test]
